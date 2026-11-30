@@ -18,7 +18,7 @@
 module fcta_trace_fixture
 use atlas_module
 use, intrinsic :: iso_c_binding
-#if ATLAS_HAVE_OMP
+#ifdef _OPENMP
 use omp_lib, only: omp_get_num_threads
 #endif
 @:ENABLE_ATLAS_MACROS()
@@ -204,7 +204,7 @@ implicit none
   workers = 1
 !$omp parallel private(trace) reduction(+:completed)
 !$omp single
-#if ATLAS_HAVE_OMP
+#ifdef _OPENMP
   workers = omp_get_num_threads()
 #endif
 !$omp end single
@@ -528,7 +528,7 @@ implicit none
   workers = 1
 !$omp parallel reduction(+:completed)
 !$omp single
-#if ATLAS_HAVE_OMP
+#ifdef _OPENMP
   workers = omp_get_num_threads()
 #endif
 !$omp end single

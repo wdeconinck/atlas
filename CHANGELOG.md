@@ -17,6 +17,7 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
 - Use per-trace atomic reference counts for Fortran ownership, avoiding a global mutex and hash-table registry.
 
 ### Fixed
+- Recognize OpenMP worker threads in Fortran-only OpenMP builds and mixed-feature trace tests.
 - Correct trace sample variance, duplicated title suffixes, and call-stack restoration when stopping or finalizing paused traces.
 - Diagnose invalid pause/resume transitions and report orphaned timer details.
 - Handle Fortran trace copies, constructor ownership, array finalization, and OpenMP-private trace arrays without FCKIT shared-pointer handles.
