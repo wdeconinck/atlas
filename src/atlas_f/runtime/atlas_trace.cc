@@ -10,59 +10,124 @@
 
 #include "atlas_trace.h"
 
+#include <atomic>
 #include <string>
-#include <vector>
 
 #include "atlas/runtime/Exception.h"
 #include "atlas/runtime/Log.h"
 #include "atlas/runtime/Trace.h"
-#include "atlas/runtime/trace/CodeLocation.h"
 
 namespace atlas {
 
-//static std::vector<std::string> Labels( int size, const char* labels[] ) {
-//    std::vector<std::string> _labels;
-//    _labels.reserve( size );
-//    for ( int i = 0; i < size; ++i ) {
-//        _labels.emplace_back( labels[i] );
-//    }
-//    return _labels;
-//}
+namespace {
+
+class OwnedTrace final : public Trace {
+public:
+    OwnedTrace(std::string_view file, int line, std::string_view title, const Labels& labels, bool paused):
+        Trace(file, line, title, labels, paused) {}
+
+    void initialise(std::string_view file, int line, std::string_view title, const Labels& labels, bool paused) {
+        ATLAS_ASSERT(count_.load(std::memory_order_relaxed) == 1, "Cannot reinitialize a shared Atlas trace");
+        reinitialise(file, line, title, labels, paused);
+    }
+
+    void retain() { count_.fetch_add(1, std::memory_order_relaxed); }
+
+    void returnValue() {
+        // Fortran constructor results are acquired by defined assignment, not finalized.
+        const auto previous = count_.exchange(0, std::memory_order_relaxed);
+        ATLAS_ASSERT(previous == 1, "Cannot return a shared or unowned Atlas trace");
+    }
+
+    void release() {
+        const auto previous = count_.fetch_sub(1, std::memory_order_acq_rel);
+        ATLAS_ASSERT(previous > 0, "Cannot release an unowned Atlas trace");
+        if (previous == 1) {
+            delete this;
+        }
+    }
+
+private:
+    std::atomic<std::size_t> count_{1};
+};
+
+std::string_view view(const char* data, size_t length) {
+    return length ? std::string_view(data, length) : std::string_view("");
+}
+
+template <typename... LabelViews>
+Trace* initialise_trace(Trace* This, bool paused, std::string_view file, int line, std::string_view title,
+                        LabelViews... labels) {
+    Trace::Labels owned_labels{};
+    if (runtime::trace::Control::enabled()) {
+        size_t index = 0;
+        ((owned_labels[index++] = runtime::trace::Label(labels)), ...);
+    }
+    if (This) {
+        static_cast<OwnedTrace*>(This)->initialise(file, line, title, owned_labels, paused);
+        return This;
+    }
+    return new OwnedTrace(file, line, title, owned_labels, paused);
+}
+
+}  // namespace
 
 extern "C" {
 
-Trace* new_atlas_Trace(const char* file, int line, const char* title) {
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title));
+Trace* atlas_Trace_init__labels_0(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                           size_t title_length, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length));
 }
 
-Trace* new_atlas_Trace_labels_1(const char* file, int line, const char* title, const char* label1) {
-    std::vector<std::string> labels{label1};
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title), labels);
-}
-Trace* new_atlas_Trace_labels_2(const char* file, int line, const char* title, const char* label1, const char* label2) {
-    std::vector<std::string> labels{label1, label2};
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title), labels);
-}
-Trace* new_atlas_Trace_labels_3(const char* file, int line, const char* title, const char* label1, const char* label2,
-                                const char* label3) {
-    std::vector<std::string> labels{label1, label2, label3};
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title), labels);
-}
-Trace* new_atlas_Trace_labels_4(const char* file, int line, const char* title, const char* label1, const char* label2,
-                                const char* label3, const char* label4) {
-    std::vector<std::string> labels{label1, label2, label3, label4};
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title), labels);
-}
-Trace* new_atlas_Trace_labels_5(const char* file, int line, const char* title, const char* label1, const char* label2,
-                                const char* label3, const char* label4, const char* label5) {
-    std::vector<std::string> labels{label1, label2, label3, label4, label5};
-    return new Trace(CodeLocation(file, line, nullptr, true), std::string(title), labels);
+Trace* atlas_Trace_init__labels_1(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                                    size_t title_length, const char* label1, size_t length1, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length), view(label1, length1));
 }
 
-void delete_atlas_Trace(Trace* This) {
-    ATLAS_ASSERT(This != nullptr, "Cannot delete uninitialised atlas_Trace");
-    delete This;
-    This = nullptr;
+Trace* atlas_Trace_init__labels_2(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                                    size_t title_length, const char* label1, size_t length1,
+                                    const char* label2, size_t length2, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length), view(label1, length1),
+                            view(label2, length2));
+}
+
+Trace* atlas_Trace_init__labels_3(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                                    size_t title_length, const char* label1, size_t length1,
+                                    const char* label2, size_t length2, const char* label3, size_t length3, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length), view(label1, length1),
+                            view(label2, length2), view(label3, length3));
+}
+
+Trace* atlas_Trace_init__labels_4(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                                    size_t title_length, const char* label1, size_t length1,
+                                    const char* label2, size_t length2, const char* label3, size_t length3,
+                                    const char* label4, size_t length4, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length), view(label1, length1),
+                            view(label2, length2), view(label3, length3), view(label4, length4));
+}
+
+Trace* atlas_Trace_init__labels_5(Trace* This, const char* file, size_t file_length, int line, const char* title,
+                                    size_t title_length, const char* label1, size_t length1,
+                                    const char* label2, size_t length2, const char* label3, size_t length3,
+                                    const char* label4, size_t length4, const char* label5, size_t length5, int paused) {
+    return initialise_trace(This, paused != 0, view(file, file_length), line, view(title, title_length), view(label1, length1),
+                            view(label2, length2), view(label3, length3), view(label4, length4),
+                            view(label5, length5));
+}
+
+void retain_atlas_Trace(Trace* This) {
+    ATLAS_ASSERT(This != nullptr, "Cannot retain uninitialised atlas_Trace");
+    static_cast<OwnedTrace*>(This)->retain();
+}
+
+void return_atlas_Trace(Trace* This) {
+    ATLAS_ASSERT(This != nullptr, "Cannot return uninitialised atlas_Trace");
+    static_cast<OwnedTrace*>(This)->returnValue();
+}
+
+void release_atlas_Trace(Trace* This) {
+    ATLAS_ASSERT(This != nullptr, "Cannot release uninitialised atlas_Trace");
+    static_cast<OwnedTrace*>(This)->release();
 }
 
 void atlas_Trace__start(Trace* This) {

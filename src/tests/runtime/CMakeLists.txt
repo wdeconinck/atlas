@@ -13,6 +13,11 @@ ecbuild_add_test( TARGET atlas_test_trace
   OMP         2
 )
 
+if( TARGET atlas_f AND TARGET atlas_test_trace )
+  target_link_libraries( atlas_test_trace atlas_f )
+  target_compile_definitions( atlas_test_trace PRIVATE ATLAS_TEST_FORTRAN_TRACE )
+endif()
+
 ecbuild_add_test( TARGET atlas_test_debug_logging
   SOURCES     test_debug_logging.cc
   LIBS        atlas
@@ -36,13 +41,25 @@ endforeach()
 
 if( HAVE_FCTEST )
 
+# Poison allocations with glibc (Linux) or libmalloc (macOS).
 add_fctest( TARGET atlas_fctest_trace
-  SOURCES     fctest_trace.fypp
+  SOURCES     fctest_trace.fypp trace_stack_size.cc
   LINKER_LANGUAGE Fortran
-  LIBS        atlas_f ${OMP_Fortran}
-  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT} ATLAS_TRACE_REPORT=1
+  LIBS        atlas_f atlas ${OMP_Fortran}
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT} ATLAS_TRACE_REPORT=1 MALLOC_PERTURB_=165 MallocScribble=1
+  OMP         2
 )
 
+endif()
+
+if( TARGET atlas_f AND HAVE_OMP_Fortran )
+ecbuild_add_test( TARGET atlas_test_trace_openmp_private_array
+  SOURCES     test_trace_openmp_private_array.F90
+  LINKER_LANGUAGE Fortran
+  LIBS        atlas_f ${OMP_Fortran}
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT} ATLAS_TRACE_REPORT=1 OMP_DYNAMIC=FALSE
+  OMP         2
+)
 endif()
 
 if( TARGET atlas_f )

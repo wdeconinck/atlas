@@ -10,6 +10,7 @@
 ! @author Willem Deconinck
 
 #include "fckit/fctest.h"
+#include "atlas/atlas_f.h"
 #:include "atlas/atlas_f.fypp"
 
 ! -----------------------------------------------------------------------------
@@ -17,8 +18,42 @@
 module fcta_trace_fixture
 use atlas_module
 use, intrinsic :: iso_c_binding
+#if ATLAS_HAVE_OMP
+use omp_lib, only: omp_get_num_threads
+#endif
 @:ENABLE_ATLAS_MACROS()
 implicit none
+interface
+  function trace_stack_size() bind(C, name="atlas_test_trace_stack_size") result(size)
+    import c_size_t
+    integer(c_size_t) :: size
+  end function
+  function trace_nested_cpp() bind(C, name="atlas_test_trace_nested_cpp") result(size)
+    import c_size_t
+    integer(c_size_t) :: size
+  end function
+  function trace_report_contains(text) bind(C, name="atlas_test_trace_report_contains") result(found)
+    import c_char, c_int
+    character(c_char), intent(in) :: text(*)
+    integer(c_int) :: found
+  end function
+  function trace_report_excludes(title, label) bind(C, name="atlas_test_trace_report_excludes") result(excluded)
+    import c_char, c_int
+    character(c_char), intent(in) :: title(*), label(*)
+    integer(c_int) :: excluded
+  end function
+  function trace_report_contains_view(text, length) bind(C, name="atlas_test_trace_report_contains_view") result(found)
+    import c_char, c_int, c_size_t
+    character(c_char), intent(in) :: text(*)
+    integer(c_size_t), value :: length
+    integer(c_int) :: found
+  end function
+  function trace_report_count(title) bind(C, name="atlas_test_trace_report_count") result(count)
+    import c_char, c_int
+    character(c_char), intent(in) :: title(*)
+    integer(c_int) :: count
+  end function
+end interface
 contains
 end module
 
@@ -78,6 +113,431 @@ implicit none
   call trace%final()
 
 
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_host_associated_ownership )
+implicit none
+  type(atlas_Trace) :: trace
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+  call assign_host_trace()
+  FCTEST_CHECK( trace%running() )
+  call trace%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+contains
+  subroutine assign_host_trace()
+    trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"host-associated ownership")
+  end subroutine
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_scoped_ownership )
+implicit none
+#if FCKIT_HAVE_FINAL
+  type(atlas_Trace) :: survivor
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+  call scoped_init()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+
+  call scoped_constructor()
+  FCTEST_CHECK( survivor%running() )
+  FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  call survivor%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+contains
+  subroutine scoped_init()
+    type(atlas_Trace) :: trace
+    call trace%init("${_FILE_}$",${_LINE_}$,"scoped init")
+    FCTEST_CHECK( trace%running() )
+    FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  end subroutine
+
+  subroutine scoped_constructor()
+    type(atlas_Trace) :: trace
+    trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"scoped constructor")
+    call inspect_named_trace(trace)
+    FCTEST_CHECK( trace%running() )
+    survivor = trace
+  end subroutine
+
+  subroutine inspect_named_trace(trace)
+    type(atlas_Trace), intent(in) :: trace
+    type(atlas_Trace) :: copy
+    copy = trace
+    FCTEST_CHECK( copy%running() )
+    FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  end subroutine
+#endif
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_cpp_nesting )
+implicit none
+  type(atlas_Trace) :: trace
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+  trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"Fortran input parent")
+  FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  FCTEST_CHECK( trace_nested_cpp() == initial_size + 2 )
+  call trace%final()
+  trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"Fortran output parent")
+  FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  FCTEST_CHECK( trace_nested_cpp() == initial_size + 2 )
+  call trace%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_private_allocatable_ownership )
+implicit none
+  type(atlas_Trace), allocatable :: trace
+  integer(c_size_t) :: initial_size
+  integer :: completed, workers
+
+  initial_size = trace_stack_size()
+  completed = 0
+  workers = 1
+!$omp parallel private(trace) reduction(+:completed)
+!$omp single
+#if ATLAS_HAVE_OMP
+  workers = omp_get_num_threads()
+#endif
+!$omp end single
+  allocate(trace)
+  trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"private allocatable ownership")
+  call trace%pause()
+  call trace%resume()
+  call trace%final()
+  deallocate(trace)
+  completed = completed + 1
+!$omp end parallel
+  FCTEST_CHECK( completed == workers )
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_ownership )
+implicit none
+  type(atlas_Trace) :: trace, copy, empty
+  type(atlas_Trace) :: traces(2), copies(2)
+  integer :: labels
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+
+  trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"constructor ownership")
+  copy = trace
+  call trace%final()
+  FCTEST_CHECK( copy%running() )
+  call copy%final()
+  call copy%final()
+  FCTEST_CHECK( .not. c_associated(copy%c_ptr()) )
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+
+  call trace%init("${_FILE_}$",${_LINE_}$,"explicit init")
+  copy = trace
+  copy = trace
+  call trace%final()
+  FCTEST_CHECK( copy%running() )
+  copy = empty
+  FCTEST_CHECK( .not. c_associated(copy%c_ptr()) )
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+
+  traces(1) = atlas_Trace("${_FILE_}$",${_LINE_}$,"array ownership")
+  copies = traces
+  call traces%final()
+  FCTEST_CHECK( copies(1)%running() )
+  FCTEST_CHECK( .not. c_associated(copies(2)%c_ptr()) )
+  call copies%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+
+  call trace%init("${_FILE_}$",${_LINE_}$,"broadcast ownership")
+  traces = trace
+  call trace%final()
+  call traces(1)%final()
+  FCTEST_CHECK( traces(2)%running() )
+  call traces(2)%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+
+  ! GNU Fortran 10 deallocates the constructor result after the first element.
+#if !defined(__GNUC__) || __GNUC__ > 10
+  traces = atlas_Trace("${_FILE_}$",${_LINE_}$,"constructor broadcast ownership")
+  call traces(1)%final()
+  FCTEST_CHECK( traces(2)%running() )
+  call traces(2)%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+#endif
+
+  do labels=1,5
+    select case(labels)
+    case(1)
+      trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"label ownership","one")
+    case(2)
+      trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"label ownership","one","two")
+    case(3)
+      trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"label ownership","one","two","three")
+    case(4)
+      trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"label ownership","one","two","three","four")
+    case(5)
+      trace = atlas_Trace("${_FILE_}$",${_LINE_}$,"label ownership","one","two","three","four","five")
+    end select
+    FCTEST_CHECK( trace%running() )
+    call trace%final()
+    FCTEST_CHECK( trace_stack_size() == initial_size )
+  enddo
+
+#if FCKIT_HAVE_FINAL
+  block
+    type(atlas_Trace) :: scoped
+    scoped = atlas_Trace("${_FILE_}$",${_LINE_}$,"automatic finalization")
+  end block
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+  block
+    type(atlas_Trace) :: scoped(2)
+    scoped(1) = atlas_Trace("${_FILE_}$",${_LINE_}$,"automatic array finalization")
+  end block
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+#endif
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_phase_reinitialization )
+implicit none
+  type(atlas_Trace) :: parent, trace, copy
+  type(c_ptr) :: pointer
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+  call parent%init('phase-parent.F90', 1, 'phase parent')
+  call trace%init('phase-active.F90', 2, 'phase active', 'old-label')
+  pointer = trace%c_ptr()
+  copy = trace
+  FCTEST_CHECK( trace%running() )
+  FCTEST_CHECK( copy%running() )
+  FCTEST_CHECK( trace_stack_size() == initial_size + 2 )
+  FCTEST_CHECK( trace_report_count('phase active'//c_null_char) == 0 )
+  call copy%final()
+
+  call trace%init('phase-paused.F90', 3, 'phase paused', 'new-label', paused=.true.)
+  FCTEST_CHECK( c_associated(pointer, trace%c_ptr()) )
+  FCTEST_CHECK( trace%running() )
+  FCTEST_CHECK( trace%elapsed() == 0.0_c_double )
+  FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  FCTEST_CHECK( trace_report_count('phase active'//c_null_char) == 1 )
+  FCTEST_CHECK( trace_report_count('phase paused'//c_null_char) == 0 )
+  FCTEST_CHECK( trace_report_contains('phase-paused.F90 +3'//c_null_char) == 1 )
+  FCTEST_CHECK( trace_report_excludes('phase paused'//c_null_char, 'new-label'//c_null_char) == 1 )
+  FCTEST_CHECK( trace_report_excludes('phase paused'//c_null_char, 'old-label'//c_null_char) == 0 )
+  call trace%resume()
+  FCTEST_CHECK( trace_stack_size() == initial_size + 2 )
+  call trace%pause()
+
+  call trace%init('phase-idle.F90', 4, 'phase idle', paused=.true.)
+  FCTEST_CHECK( trace_report_count('phase paused'//c_null_char) == 1 )
+  FCTEST_CHECK( trace%elapsed() == 0.0_c_double )
+  FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+  call trace%init('phase-output.F90', 5, 'phase output', paused=.false.)
+  FCTEST_CHECK( trace_report_count('phase idle'//c_null_char) == 1 )
+  FCTEST_CHECK( trace%elapsed() == 0.0_c_double )
+  FCTEST_CHECK( trace_stack_size() == initial_size + 2 )
+  call trace%stop()
+  FCTEST_CHECK( .not. trace%running() )
+  FCTEST_CHECK( trace_report_count('phase output'//c_null_char) == 1 )
+
+  call trace%init('phase-stopped.F90', 6, 'phase stopped')
+  FCTEST_CHECK( c_associated(pointer, trace%c_ptr()) )
+  FCTEST_CHECK( trace_report_count('phase output'//c_null_char) == 1 )
+  call trace%final()
+  call parent%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+  FCTEST_CHECK( trace_report_count('phase stopped'//c_null_char) == 1 )
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_paused_init_overloads )
+implicit none
+  type(atlas_Trace) :: trace
+  type(c_ptr) :: pointer
+  character(len=20) :: title
+  integer :: count
+  integer(c_size_t) :: initial_size
+
+  initial_size = trace_stack_size()
+  do count=0,5
+    write(title,'(A,I0)') 'paused-init-',count
+    select case(count)
+    case(0)
+      call trace%init('paused-init.F90', count, title, paused=.true.)
+      pointer = trace%c_ptr()
+    case(1)
+      call trace%init('paused-init.F90', count, title, 'one', paused=.true.)
+    case(2)
+      call trace%init('paused-init.F90', count, title, 'one', 'two', paused=.true.)
+    case(3)
+      call trace%init('paused-init.F90', count, title, 'one', 'two', 'three', paused=.true.)
+    case(4)
+      call trace%init('paused-init.F90', count, title, 'one', 'two', 'three', 'four', paused=.true.)
+    case(5)
+      call trace%init('paused-init.F90', count, title, 'one', 'two', 'three', 'four', 'five', paused=.true.)
+    end select
+    FCTEST_CHECK( c_associated(pointer, trace%c_ptr()) )
+    FCTEST_CHECK( trace%running() )
+    FCTEST_CHECK( trace%elapsed() == 0.0_c_double )
+    FCTEST_CHECK( trace_stack_size() == initial_size )
+    call trace%resume()
+    FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+    call trace%pause()
+  enddo
+  call trace%final()
+  do count=0,5
+    write(title,'(A,I0)') 'paused-init-',count
+    FCTEST_CHECK( trace_report_count(trim(title)//c_null_char) == 1 )
+  enddo
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_labelled_init )
+implicit none
+  type(atlas_Trace) :: trace, copy
+  character(len=16) :: labels(5)
+  character(len=20) :: title
+  integer :: count, index
+  integer(c_size_t) :: initial_size
+
+  labels = [character(len=16) :: 'init-label-one', 'init-label-two', 'init-label-three', &
+    & 'init-label-four', 'init-label-five']
+  initial_size = trace_stack_size()
+  do count=1,5
+    write(title,'(A,I0)') 'init-labels-',count
+    select case(count)
+    case(1)
+      call trace%init('labelled-init.F90', 4566, title, label=labels(1))
+    case(2)
+      call trace%init('labelled-init.F90', 4566, title, label1=labels(1), label2=labels(2))
+    case(3)
+      call trace%init('labelled-init.F90', 4566, title, labels(1), labels(2), labels(3))
+    case(4)
+      call trace%init('labelled-init.F90', 4566, title, labels(1), labels(2), labels(3), labels(4))
+    case(5)
+      call trace%init('labelled-init.F90', 4566, title, labels(1), labels(2), labels(3), labels(4), labels(5))
+    end select
+    FCTEST_CHECK( trace%running() )
+    FCTEST_CHECK( trace_stack_size() == initial_size + 1 )
+    copy = trace
+    call trace%final()
+    FCTEST_CHECK( copy%running() )
+    call copy%final()
+    FCTEST_CHECK( trace_stack_size() == initial_size )
+    FCTEST_CHECK( trace_report_contains(trim(title)//c_null_char) == 1 )
+    do index=1,count
+      FCTEST_CHECK( trace_report_excludes(trim(title)//c_null_char, trim(labels(index))//c_null_char) == 1 )
+    enddo
+  enddo
+  call trace%init('labelled-init.F90', 4566, 'init-empty-label', label='')
+  call trace%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
+  FCTEST_CHECK( trace_report_contains('init-empty-label'//c_null_char) == 1 )
+  FCTEST_CHECK( trace_report_excludes('init-empty-label'//c_null_char, c_null_char) == 1 )
+END_TEST
+! -----------------------------------------------------------------------------
+
+TEST( test_trace_string_views )
+implicit none
+  type(atlas_Trace) :: trace
+  character(len=80) :: file, title, labels(5)
+  character(len=20) :: name
+  integer :: count, index
+
+  labels(1) = 'view-label-one'
+  labels(2) = 'view-label-two'
+  labels(3) = 'view-label-three'
+  labels(4) = 'view-label-four'
+  labels(5) = repeat('z',64)
+  do count=0,5
+    write(name,'(A,I0)') 'view-title-',count
+    file = '/temporary/fortran-view-location.F90'
+    title = name
+    select case(count)
+    case(0)
+      call trace%init(file, 4567, title)
+    case(1)
+      trace = atlas_Trace(file, 4567, title, labels(1))
+    case(2)
+      trace = atlas_Trace(file, 4567, title, labels(1), labels(2))
+    case(3)
+      trace = atlas_Trace(file, 4567, title, labels(1), labels(2), labels(3))
+    case(4)
+      trace = atlas_Trace(file, 4567, title, labels(1), labels(2), labels(3), labels(4))
+    case(5)
+      trace = atlas_Trace(file, 4567, title, labels(1), labels(2), labels(3), labels(4), labels(5))
+    end select
+    file = 'overwritten'
+    title = 'overwritten'
+    call trace%pause()
+    call trace%resume()
+    call trace%stop()
+    call trace%start()
+    call trace%final()
+    FCTEST_CHECK( trace_report_contains(trim(name)//c_null_char) == 1 )
+    FCTEST_CHECK( trace_report_contains('fortran-view-location.F90 +4567'//c_null_char) == 1 )
+    do index=1,count
+      FCTEST_CHECK( trace_report_excludes(trim(name)//c_null_char, trim(labels(index))//c_null_char) == 1 )
+    enddo
+  enddo
+  trace = atlas_Trace('empty-label.F90', 4568, 'empty-label-title', '')
+  call trace%final()
+  FCTEST_CHECK( trace_report_contains('empty-label-title'//c_null_char) == 1 )
+  FCTEST_CHECK( trace_report_excludes('empty-label-title'//c_null_char, c_null_char) == 1 )
+  call trace%init('empty-title.F90', 4569, '')
+  FCTEST_CHECK( trace%running() )
+  call trace%final()
+  title = 'before'//c_null_char//'after'
+  call trace%init('embedded-null.F90', 4570, title)
+  call trace%final()
+  FCTEST_CHECK( trace_report_contains_view(title, len_trim(title, kind=c_size_t)) == 1 )
+END_TEST
+! -----------------------------------------------------------------------------
+
+recursive subroutine exercise_trace_ownership(trace, completed)
+  type(atlas_Trace), intent(in) :: trace
+  integer, intent(inout) :: completed
+  type(atlas_Trace) :: copy
+  integer :: i
+
+  do i=1,4096
+    copy = trace
+    completed = completed + 1
+    call copy%final()
+  enddo
+end subroutine
+
+TEST( test_trace_concurrent_ownership )
+implicit none
+  type(atlas_Trace) :: trace
+  integer(c_size_t) :: initial_size
+  integer :: completed, workers
+
+  initial_size = trace_stack_size()
+  call trace%init("${_FILE_}$",${_LINE_}$,"concurrent shared ownership")
+  completed = 0
+  workers = 1
+!$omp parallel reduction(+:completed)
+!$omp single
+#if ATLAS_HAVE_OMP
+  workers = omp_get_num_threads()
+#endif
+!$omp end single
+  call exercise_trace_ownership(trace, completed)
+!$omp end parallel
+  FCTEST_CHECK( completed == 4096 * workers )
+  FCTEST_CHECK( trace%running() )
+  call trace%final()
+  FCTEST_CHECK( trace_stack_size() == initial_size )
 END_TEST
 ! -----------------------------------------------------------------------------
 

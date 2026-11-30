@@ -11,7 +11,7 @@
 #pragma once
 
 #include <cstddef>
-#include <string>
+#include <string_view>
 #include <vector>
 
 namespace atlas {
@@ -29,7 +29,7 @@ public:
     using const_iterator = std::vector<size_t>::const_iterator;
 
 public:
-    void push(const CodeLocation&, const std::string& id = "");
+    void push(const CodeLocation&, std::string_view id = {});
     void pop();
 
     const_iterator begin() const { return stack_.begin(); }
@@ -42,18 +42,18 @@ public:
 
 public:
     CallStack() { stack_.reserve(64); }
-    CallStack(const CallStack& other): stack_(other.begin(), other.end()), size_(other.size_) {}
+    CallStack(const CallStack& other): stack_(other.begin(), other.end()), size_(other.size_), hash_(other.hash_) {}
     CallStack& operator=(const CallStack& other) {
         stack_.assign(other.begin(), other.end());
         size_  = other.size_;
-        hash_  = 0;
+        hash_  = other.hash_;
         return *this;
     }
 
 private:
     std::vector<size_t> stack_;
     size_t size_{0};
-    mutable size_t hash_{0};
+    size_t hash_{0};
 };
 
 }  // namespace trace

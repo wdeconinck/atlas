@@ -10,23 +10,41 @@
 
 #pragma once
 
+#include <cstddef>
+
 namespace atlas {
 class Trace;
 }
 
 extern "C" {
 
-atlas::Trace* new_atlas_Trace(const char* file, int line, const char* title);
-atlas::Trace* new_atlas_Trace_labels_1(const char* file, int line, const char* title, const char* label1);
-atlas::Trace* new_atlas_Trace_labels_2(const char* file, int line, const char* title, const char* label1,
-                                       const char* label2);
-atlas::Trace* new_atlas_Trace_labels_3(const char* file, int line, const char* title, const char* label1,
-                                       const char* label2, const char* label3);
-atlas::Trace* new_atlas_Trace_labels_4(const char* file, int line, const char* title, const char* label1,
-                                       const char* label2, const char* label3, const char* label4);
-atlas::Trace* new_atlas_Trace_labels_5(const char* file, int line, const char* title, const char* label1,
-                                       const char* label2, const char* label3, const char* label4, const char* label5);
-void delete_atlas_Trace(atlas::Trace* This);
+// Initialize a null pointer, or reuse an exclusively owned trace after recording its previous interval.
+atlas::Trace* atlas_Trace_init__labels_0(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                  const char* title, size_t title_length, int paused);
+atlas::Trace* atlas_Trace_init__labels_1(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                           const char* title, size_t title_length, const char* label1,
+                                           size_t length1, int paused);
+atlas::Trace* atlas_Trace_init__labels_2(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                           const char* title, size_t title_length, const char* label1,
+                                           size_t length1, const char* label2, size_t length2, int paused);
+atlas::Trace* atlas_Trace_init__labels_3(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                           const char* title, size_t title_length, const char* label1,
+                                           size_t length1, const char* label2, size_t length2,
+                                           const char* label3, size_t length3, int paused);
+atlas::Trace* atlas_Trace_init__labels_4(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                           const char* title, size_t title_length, const char* label1,
+                                           size_t length1, const char* label2, size_t length2,
+                                           const char* label3, size_t length3, const char* label4,
+                                           size_t length4, int paused);
+atlas::Trace* atlas_Trace_init__labels_5(atlas::Trace* This, const char* file, size_t file_length, int line,
+                                           const char* title, size_t title_length, const char* label1,
+                                           size_t length1, const char* label2, size_t length2,
+                                           const char* label3, size_t length3, const char* label4,
+                                           size_t length4, const char* label5, size_t length5, int paused);
+// Ownership functions require a live pointer returned by atlas_Trace_init__*.
+void retain_atlas_Trace(atlas::Trace* This);
+void return_atlas_Trace(atlas::Trace* This);
+void release_atlas_Trace(atlas::Trace* This);
 void atlas_Trace__start(atlas::Trace* This);
 void atlas_Trace__stop(atlas::Trace* This);
 void atlas_Trace__pause(atlas::Trace* This);
