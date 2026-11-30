@@ -297,6 +297,10 @@ void Library::initialise(const eckit::Parametrisation& config) {
         return;
     }
     initialized_ = true;
+    // The singleton may have been constructed before the application changed its environment.
+    trace_          = getEnv("ATLAS_TRACE", trace_);
+    trace_barriers_ = getEnv("ATLAS_TRACE_BARRIERS", trace_barriers_);
+    trace_report_   = getEnv("ATLAS_TRACE_REPORT", trace_report_);
     if (config.has("log")) {
         config.get("log.info", info_);
         config.get("log.trace", trace_);
