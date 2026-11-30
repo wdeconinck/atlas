@@ -70,3 +70,53 @@ ecbuild_add_test( TARGET atlas_test_time_fortran
   ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT}
 )
 endif()
+
+if( TARGET atlas-benchmark-trace-fortran )
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        --iterations=100000 --max-threads 1
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT} OMP_NUM_THREADS=1
+    AUTO_LOAD_PLUGINS=1 ATLAS_TRACE=1 ATLAS_TRACE_BARRIERS=1 ATLAS_TRACE_REPORT=1
+  TEST_PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "threads +case +seconds +ns/op +net-ns/op +thread-ns/op +scaling-slowdown +vs-no-trace"
+    FAIL_REGULAR_EXPRESSION "copy/final|retain/release|ATLAS_TRACE|Timers"
+)
+
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran_advanced
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        --advanced --iterations 10000 --max-threads 1
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT}
+  TEST_PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "retain/release"
+)
+
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran_help
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        --help
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT} ATLAS_TRACE=1
+  TEST_PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "Usage: atlas-benchmark-trace-fortran"
+)
+
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran_positional
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        1000 1
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT}
+  TEST_PROPERTIES TIMEOUT 60
+)
+
+if( HAVE_OMP_Fortran )
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran_openmp
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        --advanced -n 100000 -t 3
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT}
+  OMP         3
+  TEST_PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "retain/release"
+)
+else()
+ecbuild_add_test( TARGET atlas_test_benchmark_trace_fortran_no_openmp
+  COMMAND     atlas-benchmark-trace-fortran
+  ARGS        -n 1000 -t 1
+  ENVIRONMENT ${ATLAS_TEST_ENVIRONMENT}
+  TEST_PROPERTIES TIMEOUT 60
+)
+endif()
+endif()

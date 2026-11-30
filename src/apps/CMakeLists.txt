@@ -36,3 +36,12 @@ ecbuild_add_executable(
   CONDITION   atlas_HAVE_ATLAS_GRID )
 
 add_subdirectory(atlas-interpolations)
+
+if( TARGET atlas_f )
+ecbuild_add_executable(
+  TARGET      atlas-benchmark-trace-fortran
+  SOURCES     atlas-benchmark-trace-fortran.F90
+  LIBS        atlas_f $<${atlas_HAVE_OMP_Fortran}:${OMP_Fortran}>
+  LINKER_LANGUAGE Fortran
+)
+endif()

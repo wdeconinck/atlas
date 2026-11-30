@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+- Add an installed Fortran trace benchmark with serial and OpenMP support, command-line help,
+  optional ownership diagnostics, and human-readable, whitespace-separated results.
+
 ### Changed
 - Reduce trace call-stack hashing, copying, title formatting, timer registration, and report-generation overhead.
 - Fortran `atlas_Trace` now uses an allocatable C-pointer handle instead of extending `fckit_shared_object`.
